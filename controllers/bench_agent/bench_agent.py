@@ -4,11 +4,11 @@ from controller import Robot
 ROOT=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(ROOT))
 import numpy as np
 import torch
-from src.environment import RobotEnvironment
-from src.reward import compute_reward
-from src.replay_buffer import ReplayBuffer
-from src.trainer import DDQNTrainer
-from src.benchmark_support import config, Federation, MOTION_STEPS, ROBOTS, atomic_save
+from scripts.src.environment import RobotEnvironment
+from scripts.src.reward import compute_reward
+from scripts.src.replay_buffer import ReplayBuffer
+from scripts.src.trainer import DDQNTrainer
+from scripts.src.benchmark_support import config, Federation, MOTION_STEPS, ROBOTS, atomic_save
 
 c=config(); robot=Robot(); name=robot.getName(); idx=ROBOTS.index(name)
 training=c['phase']=='train'; method=c['method']; reactive=method=='reactive'; out=Path(c['phase_dir'])

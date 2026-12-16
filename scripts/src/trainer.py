@@ -4,7 +4,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from src.dqn import DQN, DuelingDQN
+from scripts.src.dqn import DQN, DuelingDQN
 
 
 class DDQNTrainer:

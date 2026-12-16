@@ -2,7 +2,7 @@ import csv, json, math, random, sys
 from pathlib import Path
 from controller import Supervisor
 ROOT=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(ROOT))
-from src.benchmark_support import config, MOTION_STEPS, ROBOTS
+from scripts.src.benchmark_support import config, MOTION_STEPS, ROBOTS
 
 c=config(); s=Supervisor(); dt=int(s.getBasicTimeStep()); rng=random.Random(c['scene_seed']); out=Path(c['phase_dir'])
 training=c['phase']=='train'; robots={}; obstacles=[]

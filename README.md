@@ -19,7 +19,7 @@ Le dépôt compare 5 configurations : DQN / Double DQN / Dueling Double DQN, en 
 ## Architecture
 
 ```
-src/            DQN, DuelingDQN, DDQNTrainer, ReplayBuffer, reward, FederatedClient, évaluation
+scripts/src/    DQN, DuelingDQN, DDQNTrainer, ReplayBuffer, reward, FederatedClient, évaluation
 controllers/    Contrôleurs Webots (frl_agent, superviseur, bench_agent, bench_supervisor)
 configs/        benchmark.yaml (seeds, hyperparamètres, expériences)
 scripts/        run_benchmark.py, generate_world.py
@@ -127,7 +127,7 @@ Défini dans `configs/benchmark.yaml` : 3 seeds (11, 22, 33), 150 épisodes de 3
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-python scripts/run_benchmark.py --config configs/benchmark.yaml
+python -m scripts.run_benchmark
 pytest tests/
 ```
 

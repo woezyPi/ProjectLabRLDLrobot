@@ -12,11 +12,11 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 import torch
 
-from src.environment import RobotEnvironment
-from src.reward import compute_reward
-from src.replay_buffer import ReplayBuffer
-from src.trainer import DDQNTrainer
-from src.federation import FederatedClient
+from scripts.src.environment import RobotEnvironment
+from scripts.src.reward import compute_reward
+from scripts.src.replay_buffer import ReplayBuffer
+from scripts.src.trainer import DDQNTrainer
+from scripts.src.federation import FederatedClient
 
 
 # ==========================================

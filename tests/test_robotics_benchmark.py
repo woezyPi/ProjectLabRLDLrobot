@@ -1,7 +1,7 @@
 import csv, tempfile, unittest
 from pathlib import Path
 import torch
-from src.benchmark_support import aggregate
+from scripts.src.benchmark_support import aggregate
 from scripts.run_benchmark import prepared_world, combine
 
 class BenchmarkTests(unittest.TestCase):

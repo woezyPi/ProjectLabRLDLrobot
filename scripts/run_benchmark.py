@@ -2,7 +2,7 @@
 import argparse, csv, hashlib, json, os, platform, re, subprocess, sys, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT))
-from src.benchmark_support import METHODS, ROBOTS, SCENARIOS
+from scripts.src.benchmark_support import METHODS, ROBOTS, SCENARIOS
 import torch
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -77,7 +77,7 @@ def main():
         for seed in seeds:
             run=base/method/str(seed); run.mkdir(parents=True,exist_ok=False)
             settings=dict(method=method,seed=seed,budget=budget,eval_episodes=episodes,federation_interval=interval,fault_round=3,fault_scale=10.,noise_std=.02,shift_seconds=30.,episode_seconds=60.,contact_height=a.contact_height,calibration=a.smoke,min_success_distance=a.min_success_distance,run_dir=str(run),contacts_validated=a.contacts_validated)
-            sources=[ROOT/'src'/n for n in ('dqn.py','environment.py','trainer.py','reward.py','replay_buffer.py','benchmark_support.py')]+[ROOT/'controllers/bench_agent/bench_agent.py',ROOT/'controllers/bench_supervisor/bench_supervisor.py',Path(__file__)]
+            sources=[ROOT/'scripts'/'src'/n for n in ('dqn.py','environment.py','trainer.py','reward.py','replay_buffer.py','benchmark_support.py')]+[ROOT/'controllers/bench_agent/bench_agent.py',ROOT/'controllers/bench_supervisor/bench_supervisor.py',Path(__file__)]
             meta={**settings,'git_commit':git(),'python':sys.version,'torch':torch.__version__,'platform':platform.platform(),'world_hash':sha(source),'unseen_world_hash':sha(unseen) if unseen else None,'source_hashes':{str(x.relative_to(ROOT)):sha(x) for x in sources},'webots_executable':str(a.webots),'world_header':source.read_text().splitlines()[0],'status':'running'}
             (run/'metadata.json').write_text(json.dumps(meta,indent=2))
             if method!='reactive':
