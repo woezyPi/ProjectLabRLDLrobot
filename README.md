@@ -164,7 +164,7 @@ Commande smoke pour la comparaison partagée :
 python -m scripts.run_benchmark --smoke \
   --methods dueling_ddqn_fedavg dueling_ddqn_fedavg_cdp \
            dueling_ddqn_fedavg_secagg \
-  --seeds 17 --budget 1800 --eval-episodes 1 --federation-interval 600 \
+  --seeds 18 --budget 1800 --eval-episodes 1 --federation-interval 600 \
   --dp-clip-norm 1.0 --dp-noise-multiplier 1.0 --dp-delta 1e-5
 ```
 
