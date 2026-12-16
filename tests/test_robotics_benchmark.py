@@ -1,10 +1,31 @@
 import csv, tempfile, unittest
 from pathlib import Path
 import torch
-from scripts.src.benchmark_support import aggregate
+from scripts.src.benchmark_support import METHODS, aggregate, trainer_options
+from scripts.src.dqn import DuelingDQN
+from scripts.src.trainer import DDQNTrainer
 from scripts.run_benchmark import prepared_world, combine
 
 class BenchmarkTests(unittest.TestCase):
+    def test_dueling_federated_methods_are_registered(self):
+        self.assertIn('dueling_ddqn_fedavg', METHODS)
+        self.assertIn('dueling_ddqn_median', METHODS)
+        self.assertIn('dueling_ddqn_fedavg_fault', METHODS)
+        self.assertIn('dueling_ddqn_median_fault', METHODS)
+        self.assertEqual(
+            trainer_options('dueling_ddqn_fedavg'),
+            {'double': True, 'dueling': True},
+        )
+        self.assertEqual(
+            trainer_options('dueling_ddqn_median'),
+            {'double': True, 'dueling': True},
+        )
+        for method in ('dueling_ddqn_fedavg', 'dueling_ddqn_median'):
+            trainer = DDQNTrainer(**trainer_options(method))
+            self.assertIsInstance(trainer.online, DuelingDQN)
+        for method in ('dueling_ddqn_fedavg_fault', 'dueling_ddqn_median_fault'):
+            self.assertTrue(trainer_options(method)['dueling'])
+
     def test_mean(self):
         m=[{'a':torch.tensor([float(i)])} for i in (1,2,9)]
         self.assertTrue(torch.allclose(aggregate(m,[1,2,1])['a'],torch.tensor([3.5])))

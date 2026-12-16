@@ -119,7 +119,39 @@ Défini dans `configs/benchmark.yaml` : 3 seeds (11, 22, 33), 150 épisodes de 3
 | `ddqn_local` | ✓ | | |
 | `dueling_ddqn_local` | ✓ | ✓ | |
 | `ddqn_fedavg` | ✓ | | ✓ |
+| `ddqn_median` | ✓ | | ✓ |
 | `dueling_ddqn_fedavg` | ✓ | ✓ | ✓ |
+| `dueling_ddqn_median` | ✓ | ✓ | ✓ |
+| `ddqn_fedavg_fault` | ✓ | | ✓ |
+| `ddqn_median_fault` | ✓ | | ✓ |
+| `dueling_ddqn_fedavg_fault` | ✓ | ✓ | ✓ |
+| `dueling_ddqn_median_fault` | ✓ | ✓ | ✓ |
+
+Les variantes `_fault` amplifient la mise à jour de `robot_3` à partir du troisième round ; elles testent ce scénario précis, pas toutes les attaques possibles. Exemple de smoke test Dueling DDQN sain/fautif :
+
+```bash
+python -m scripts.run_benchmark --smoke \
+  --methods dueling_ddqn_fedavg dueling_ddqn_fedavg_fault \
+           dueling_ddqn_median dueling_ddqn_median_fault \
+  --seeds 13 --budget 3000 --eval-episodes 2 --federation-interval 1000
+```
+
+Pour consulter les résultats de navigation et de robustesse à l’empoisonnement, ouvrir [notebooks/07_federated_comparison.ipynb](./notebooks/07_federated_comparison.ipynb).
+
+Chaque exécution conserve ses paramètres et empreintes de sources dans `metadata.json`, les versions
+des paquets installés dans `environment.packages.txt`, et la version de Webots, l’environnement Python et
+les graines réellement utilisées par chaque robot dans `*_runtime.json`. Le benchmark active les
+opérations PyTorch déterministes. Les exécutions ne remplacent pas un dossier de résultats existant :
+utiliser un nouveau seed pour une nouvelle exécution.
+
+Exemple de smoke test apparié (remplacer `12` par un seed dont le dossier de résultats n'existe pas) :
+
+```bash
+python -m scripts.run_benchmark --smoke \
+  --methods ddqn_local ddqn_fedavg ddqn_median \
+           dueling_ddqn_local dueling_ddqn_fedavg dueling_ddqn_median \
+  --seeds 12 --budget 1000 --eval-episodes 2 --federation-interval 1000
+```
 
 ## Installation et lancement
 

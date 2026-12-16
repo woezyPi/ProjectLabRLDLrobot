@@ -1,4 +1,4 @@
-import csv, json, random, sys
+import csv, json, platform, random, sys
 from pathlib import Path
 from controller import Robot
 ROOT=Path(__file__).resolve().parents[2]; sys.path.insert(0,str(ROOT))
@@ -8,13 +8,25 @@ from scripts.src.environment import RobotEnvironment
 from scripts.src.reward import compute_reward
 from scripts.src.replay_buffer import ReplayBuffer
 from scripts.src.trainer import DDQNTrainer
-from scripts.src.benchmark_support import config, Federation, MOTION_STEPS, ROBOTS, atomic_save
+from scripts.src.benchmark_support import config, Federation, MOTION_STEPS, ROBOTS, atomic_save, trainer_options
 
 c=config(); robot=Robot(); name=robot.getName(); idx=ROBOTS.index(name)
 training=c['phase']=='train'; method=c['method']; reactive=method=='reactive'; out=Path(c['phase_dir'])
-seed=c['seed']*100+idx; random.seed(seed); np.random.seed(seed); torch.manual_seed(c['seed']); torch.set_num_threads(1)
-env=RobotEnvironment(robot); rng=np.random.default_rng(c['scene_seed']*100+idx)
-trainer=None if reactive else DDQNTrainer(observation_size=48,n_actions=5,double=method!='dqn_local',dueling=method=='dueling_ddqn_local')
+python_seed=c['seed']*100+idx; numpy_seed=c['seed']*100+idx; torch_seed=c['seed']; scene_rng_seed=c['scene_seed']*100+idx
+random.seed(python_seed); np.random.seed(numpy_seed); torch.manual_seed(torch_seed); torch.use_deterministic_algorithms(True); torch.set_num_threads(1)
+out.mkdir(parents=True,exist_ok=True)
+(out/f'{name}_runtime.json').write_text(json.dumps({
+    'python_executable':sys.executable,
+    'python_version':sys.version,
+    'platform':platform.platform(),
+    'numpy_version':np.__version__,
+    'torch_version':torch.__version__,
+    'torch_threads':torch.get_num_threads(),
+    'deterministic_algorithms':torch.are_deterministic_algorithms_enabled(),
+    'seeds':{'python':python_seed,'numpy':numpy_seed,'torch':torch_seed,'scene_rng':scene_rng_seed}
+},indent=2))
+env=RobotEnvironment(robot); rng=np.random.default_rng(scene_rng_seed)
+trainer=None if reactive else DDQNTrainer(observation_size=48,n_actions=5,**trainer_options(method))
 if trainer is not None and not training:
     weights=torch.load(Path(c['run_dir'])/'checkpoints'/f'{name}.pt',map_location='cpu',weights_only=True)
     trainer.online.load_state_dict(weights); trainer.online.eval(); trainer.epsilon=0.

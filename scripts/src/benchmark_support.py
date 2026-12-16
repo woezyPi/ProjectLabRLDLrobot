@@ -3,9 +3,12 @@ from pathlib import Path
 import torch
 
 ROBOTS = ('robot_1','robot_2','robot_3')
-METHODS = ('reactive','dqn_local','ddqn_local','dueling_ddqn_local','ddqn_fedavg','ddqn_median','ddqn_fedavg_fault','ddqn_median_fault')
+METHODS = ('reactive','dqn_local','ddqn_local','dueling_ddqn_local','ddqn_fedavg','ddqn_median','dueling_ddqn_fedavg','dueling_ddqn_median','ddqn_fedavg_fault','ddqn_median_fault','dueling_ddqn_fedavg_fault','dueling_ddqn_median_fault')
 SCENARIOS = ('seen','unseen','dynamic_shift','sensor_noise')
 MOTION_STEPS = 5
+
+def trainer_options(method):
+    return {'double': method != 'dqn_local', 'dueling': method.startswith('dueling_ddqn_')}
 
 def config():
     return json.loads(Path(os.environ['PROJECT_BENCH_CONFIG']).read_text())

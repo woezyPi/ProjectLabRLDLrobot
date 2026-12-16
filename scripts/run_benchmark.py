@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse, csv, hashlib, json, os, platform, re, subprocess, sys, time
+from importlib.metadata import distributions
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT))
 from scripts.src.benchmark_support import METHODS, ROBOTS, SCENARIOS
@@ -9,6 +10,18 @@ def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def git():
     try: return subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True,stderr=subprocess.DEVNULL).strip()
     except subprocess.CalledProcessError: return None
+
+def git_provenance():
+    status=subprocess.check_output(['git','status','--porcelain','--untracked-files=all'],cwd=ROOT,text=True)
+    return {'git_commit':git(),'git_worktree_clean':not bool(status.strip()),'git_status':status.splitlines()}
+
+def environment_snapshot(webots):
+    packages='\n'.join(sorted(f"{dist.metadata['Name']}=={dist.version}" for dist in distributions() if dist.metadata.get('Name')))
+    if not packages: raise RuntimeError('No installed package versions were found')
+    version=subprocess.run([str(webots),'--version'],cwd=ROOT,capture_output=True,text=True,timeout=10,check=True)
+    webots_version=(version.stdout+version.stderr).strip()
+    if not webots_version: raise RuntimeError('Webots returned no version information')
+    return packages,webots_version
 
 def prepared_world(source, scene_seed):
     content=source.read_text(); content,n=re.subn(r'(?m)(\bcontroller\s+)"frl_agent"',r'\1"bench_agent"',content)
@@ -38,6 +51,7 @@ def launch(cfg,world,webots,timeout):
     finally:
         generated.unlink(missing_ok=True)
     if not all((folder/f'{n}.done').is_file() for n in (*ROBOTS,'supervisor')): raise RuntimeError(f'Incomplete phase: inspect {folder}/webots.log')
+    if not all((folder/f'{n}_runtime.json').is_file() for n in ROBOTS): raise RuntimeError(f'Missing controller runtime metadata in {folder}')
     return folder
 
 def combine(folders,target,training,budget,episodes):
@@ -73,12 +87,17 @@ def main():
     worlds={'seen':source}
     if unseen: worlds['unseen']=unseen
     base=ROOT/('research_smoke' if a.smoke else 'research_runs'); base.mkdir(exist_ok=True)
+    git_info=git_provenance()
+    packages,webots_version=environment_snapshot(a.webots)
+    environment={'python_executable':sys.executable,'python':sys.version,'torch':torch.__version__,'platform':platform.platform(),'webots_executable':str(a.webots),'webots_version':webots_version,'requirements_hash':sha(ROOT/'requirements.txt'),'package_inventory_sha256':hashlib.sha256(packages.encode()).hexdigest()}
+    sources=sorted((ROOT/'scripts'/'src').rglob('*.py'))+sorted((ROOT/'controllers/bench_agent').glob('*.py'))+sorted((ROOT/'controllers/bench_supervisor').glob('*.py'))+[ROOT/'requirements.txt',Path(__file__)]
+    source_hashes={str(x.relative_to(ROOT)):sha(x) for x in sources}
     for method in methods:
         for seed in seeds:
             run=base/method/str(seed); run.mkdir(parents=True,exist_ok=False)
+            (run/'environment.packages.txt').write_text(packages)
             settings=dict(method=method,seed=seed,budget=budget,eval_episodes=episodes,federation_interval=interval,fault_round=3,fault_scale=10.,noise_std=.02,shift_seconds=30.,episode_seconds=60.,contact_height=a.contact_height,calibration=a.smoke,min_success_distance=a.min_success_distance,run_dir=str(run),contacts_validated=a.contacts_validated)
-            sources=[ROOT/'scripts'/'src'/n for n in ('dqn.py','environment.py','trainer.py','reward.py','replay_buffer.py','benchmark_support.py')]+[ROOT/'controllers/bench_agent/bench_agent.py',ROOT/'controllers/bench_supervisor/bench_supervisor.py',Path(__file__)]
-            meta={**settings,'git_commit':git(),'python':sys.version,'torch':torch.__version__,'platform':platform.platform(),'world_hash':sha(source),'unseen_world_hash':sha(unseen) if unseen else None,'source_hashes':{str(x.relative_to(ROOT)):sha(x) for x in sources},'webots_executable':str(a.webots),'world_header':source.read_text().splitlines()[0],'status':'running'}
+            meta={**settings,**git_info,**environment,'world_hash':sha(source),'unseen_world_hash':sha(unseen) if unseen else None,'source_hashes':source_hashes,'world_header':source.read_text().splitlines()[0],'status':'running'}
             (run/'metadata.json').write_text(json.dumps(meta,indent=2))
             if method!='reactive':
                 folder=launch({**settings,'phase':'train','scenario':'seen','scene_seed':seed,'phase_dir':str(run/'train_raw')},worlds['seen'],a.webots,a.timeout)
