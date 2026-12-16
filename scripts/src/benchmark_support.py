@@ -1,11 +1,59 @@
-import json, os, time
+import json, math, os, random, time
 from pathlib import Path
 import torch
 
 ROBOTS = ('robot_1','robot_2','robot_3')
-METHODS = ('reactive','dqn_local','ddqn_local','dueling_ddqn_local','ddqn_fedavg','ddqn_median','dueling_ddqn_fedavg','dueling_ddqn_median','ddqn_fedavg_fault','ddqn_median_fault','dueling_ddqn_fedavg_fault','dueling_ddqn_median_fault')
+METHODS = ('reactive','dqn_local','ddqn_local','dueling_ddqn_local','ddqn_fedavg','ddqn_median','dueling_ddqn_fedavg','dueling_ddqn_median','ddqn_fedavg_fault','ddqn_median_fault','dueling_ddqn_fedavg_fault','dueling_ddqn_median_fault','ddqn_fedavg_dp','ddqn_median_dp','dueling_ddqn_fedavg_dp','dueling_ddqn_median_dp')
 SCENARIOS = ('seen','unseen','dynamic_shift','sensor_noise')
 MOTION_STEPS = 5
+
+def clip_client_update(weights, reference, clip_norm):
+    if not math.isfinite(clip_norm) or clip_norm <= 0:
+        raise ValueError('clip_norm must be finite and positive')
+    if not weights or set(weights) != set(reference):
+        raise ValueError('Incompatible client update')
+    deltas={}
+    squared_norm=0.0
+    for key, weight in weights.items():
+        base=reference[key]
+        if weight.shape != base.shape or not torch.is_floating_point(weight) or not torch.is_floating_point(base):
+            raise ValueError(f'Unsupported client update tensor: {key}')
+        delta=weight.detach().cpu()-base.detach().cpu()
+        if not torch.isfinite(delta).all():
+            raise ValueError(f'Nonfinite client update tensor: {key}')
+        deltas[key]=delta
+        squared_norm+=float(delta.double().square().sum())
+    norm=math.sqrt(squared_norm)
+    scale=min(1.0, clip_norm/max(norm, 1e-12))
+    return {key:delta*scale for key,delta in deltas.items()}
+
+def local_dp_update(weights, reference, clip_norm, noise_multiplier, rng=None):
+    if not math.isfinite(noise_multiplier) or noise_multiplier <= 0:
+        raise ValueError('noise_multiplier must be finite and positive')
+    deltas=clip_client_update(weights,reference,clip_norm)
+    noise_std=2*clip_norm*noise_multiplier
+    if not math.isfinite(noise_std):
+        raise ValueError('Gaussian noise standard deviation must be finite')
+    rng=rng or random.SystemRandom()
+    result={}
+    for key,delta in deltas.items():
+        noise=torch.tensor(
+            [rng.gauss(0.0,noise_std) for _ in range(delta.numel())],
+            dtype=delta.dtype,
+        ).reshape(delta.shape)
+        result[key]=reference[key].detach().cpu()+delta+noise
+    return result
+
+def local_dp_epsilon(rounds, noise_multiplier, delta):
+    if rounds < 1 or not math.isfinite(noise_multiplier) or noise_multiplier <= 0:
+        raise ValueError('rounds and noise_multiplier must be positive')
+    if not math.isfinite(delta) or not 0 < delta < 1:
+        raise ValueError('delta must be between zero and one')
+    orders=(1.25,1.5,1.75,2,3,4,8,16,32,64,128,256,512)
+    return min(
+        rounds*order/(2*noise_multiplier**2)+math.log(1/delta)/(order-1)
+        for order in orders
+    )
 
 def trainer_options(method):
     return {'double': method != 'dqn_local', 'dueling': method.startswith('dueling_ddqn_')}
@@ -39,6 +87,7 @@ class Federation:
     def __init__(self, cfg, name, trainer):
         self.cfg=cfg; self.name=name; self.root=Path(cfg['phase_dir'])/'federation'
         self.round=0; self.prev={k:v.detach().cpu().clone() for k,v in trainer.online.state_dict().items()}; self.last_updates=0
+        self.dp_rng=random.SystemRandom() if cfg.get('privacy',{}).get('enabled') else None
     def sync(self, trainer):
         self.round+=1; folder=self.root/f'round_{self.round:05d}'; folder.mkdir(parents=True,exist_ok=True)
         weights={k:v.detach().cpu().clone() for k,v in trainer.online.state_dict().items()}
@@ -46,6 +95,9 @@ class Federation:
         if faulty:
             # A single fixed, finite, amplified client update; not a general attack guarantee.
             weights={k:self.prev[k]+self.cfg['fault_scale']*(v-self.prev[k]) for k,v in weights.items()}
+        privacy=self.cfg.get('privacy',{})
+        if privacy.get('enabled'):
+            weights=local_dp_update(weights,self.prev,privacy['clip_norm'],privacy['noise_multiplier'],self.dp_rng)
         count=trainer.training_steps-self.last_updates
         atomic_save({'weights':weights,'count':count,'faulty':faulty},folder/f'{self.name}.pt')
         paths=[folder/f'{n}.pt' for n in ROBOTS]; glob=folder/'global.pt'

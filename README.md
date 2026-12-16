@@ -113,19 +113,23 @@ puis réinitialise les moments d'Adam. Synchronisation tous les 10 épisodes.
 Défini dans `configs/benchmark.yaml` : 3 seeds (11, 22, 33), 150 épisodes de 300 pas max, évaluation tous les
 25 épisodes (10 épisodes), $\text{lr}=3\times10^{-4}$, batch 64, buffer 50 000.
 
-| Expérience | Double | Dueling | Fédéré |
-|---|:-:|:-:|:-:|
-| `dqn_local` | | | |
-| `ddqn_local` | ✓ | | |
-| `dueling_ddqn_local` | ✓ | ✓ | |
-| `ddqn_fedavg` | ✓ | | ✓ |
-| `ddqn_median` | ✓ | | ✓ |
-| `dueling_ddqn_fedavg` | ✓ | ✓ | ✓ |
-| `dueling_ddqn_median` | ✓ | ✓ | ✓ |
-| `ddqn_fedavg_fault` | ✓ | | ✓ |
-| `ddqn_median_fault` | ✓ | | ✓ |
-| `dueling_ddqn_fedavg_fault` | ✓ | ✓ | ✓ |
-| `dueling_ddqn_median_fault` | ✓ | ✓ | ✓ |
+| Expérience | Double | Dueling | Fédéré | DP locale |
+|---|:-:|:-:|:-:|:-:|
+| `dqn_local` | | | | |
+| `ddqn_local` | ✓ | | | |
+| `dueling_ddqn_local` | ✓ | ✓ | | |
+| `ddqn_fedavg` | ✓ | | ✓ | |
+| `ddqn_median` | ✓ | | ✓ | |
+| `dueling_ddqn_fedavg` | ✓ | ✓ | ✓ | |
+| `dueling_ddqn_median` | ✓ | ✓ | ✓ | |
+| `ddqn_fedavg_fault` | ✓ | | ✓ | |
+| `ddqn_median_fault` | ✓ | | ✓ | |
+| `dueling_ddqn_fedavg_fault` | ✓ | ✓ | ✓ | |
+| `dueling_ddqn_median_fault` | ✓ | ✓ | ✓ | |
+| `ddqn_fedavg_dp` | ✓ | | ✓ | ✓ |
+| `ddqn_median_dp` | ✓ | | ✓ | ✓ |
+| `dueling_ddqn_fedavg_dp` | ✓ | ✓ | ✓ | ✓ |
+| `dueling_ddqn_median_dp` | ✓ | ✓ | ✓ | ✓ |
 
 Les variantes `_fault` amplifient la mise à jour de `robot_3` à partir du troisième round ; elles testent ce scénario précis, pas toutes les attaques possibles. Exemple de smoke test Dueling DDQN sain/fautif :
 
@@ -137,6 +141,20 @@ python -m scripts.run_benchmark --smoke \
 ```
 
 Pour consulter les résultats de navigation et de robustesse à l’empoisonnement, ouvrir [notebooks/07_federated_comparison.ipynb](./notebooks/07_federated_comparison.ipynb).
+
+Les variantes `_dp` ajoutent du bruit gaussien **sur chaque robot avant l’envoi**. Elles bornent la norme L2 de l’update client à `C` puis ajoutent un bruit d’écart-type `2 × C × σ`, pour une adjacency « remplacement du jeu de données complet d’un robot ». L’epsilon indiqué est une borne RDP composée sur les rounds avec participation complète ; c’est une garantie au niveau du robot, pas de chaque scan individuellement. La source d’aléa système n’est pas journalisée afin de ne pas révéler le bruit et les exécutions DP ne sont donc pas bit-à-bit reproductibles.
+
+Exemple smoke comparant les agrégateurs Dueling sains et DP :
+
+```bash
+python -m scripts.run_benchmark --smoke \
+  --methods dueling_ddqn_fedavg dueling_ddqn_fedavg_dp \
+           dueling_ddqn_median dueling_ddqn_median_dp \
+  --seeds 15 --budget 1800 --eval-episodes 1 --federation-interval 600 \
+  --dp-clip-norm 1.0 --dp-noise-multiplier 1.0 --dp-delta 1e-5
+```
+
+Le rapport lisible de confidentialité se trouve dans [notebooks/08_privacy_comparison.ipynb](./notebooks/08_privacy_comparison.ipynb).
 
 Chaque exécution conserve ses paramètres et empreintes de sources dans `metadata.json`, les versions
 des paquets installés dans `environment.packages.txt`, et la version de Webots, l’environnement Python et
