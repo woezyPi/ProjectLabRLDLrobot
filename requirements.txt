@@ -3,4 +3,5 @@ numpy
 pandas
 matplotlib
 pyyaml
+cryptography>=44.0
 gymnasium

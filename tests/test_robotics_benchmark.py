@@ -5,11 +5,16 @@ import torch
 from scripts.src.benchmark_support import (
     METHODS,
     aggregate,
+    central_dp_aggregate,
     clip_client_update,
     local_dp_epsilon,
     local_dp_update,
+    mask_client_update,
+    privacy_mode,
+    secure_aggregate_masked,
     trainer_options,
 )
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from scripts.src.dqn import DuelingDQN
 from scripts.src.trainer import DDQNTrainer
 from scripts.run_benchmark import prepared_world, combine
@@ -24,6 +29,8 @@ class BenchmarkTests(unittest.TestCase):
         self.assertIn('ddqn_median_dp', METHODS)
         self.assertIn('dueling_ddqn_fedavg_dp', METHODS)
         self.assertIn('dueling_ddqn_median_dp', METHODS)
+        self.assertIn('dueling_ddqn_fedavg_cdp', METHODS)
+        self.assertIn('dueling_ddqn_fedavg_secagg', METHODS)
         self.assertEqual(
             trainer_options('dueling_ddqn_fedavg'),
             {'double': True, 'dueling': True},
@@ -57,6 +64,49 @@ class BenchmarkTests(unittest.TestCase):
         baseline=local_dp_epsilon(3,1.0,1e-5)
         self.assertGreater(local_dp_epsilon(6,1.0,1e-5),baseline)
         self.assertLess(local_dp_epsilon(3,2.0,1e-5),baseline)
+
+    def test_central_dp_clips_contributions_before_noising_the_average(self):
+        reference={'a':torch.zeros(1)}
+        models=[{'a':torch.tensor([value])} for value in (0.6,0.8,0.0)]
+        rng=mock.Mock()
+        rng.gauss.side_effect=lambda _mean,std:std
+        result=central_dp_aggregate(models,[1,1,1],reference,1.0,1.0,rng)
+        self.assertTrue(torch.allclose(result['a'],torch.tensor([1.1333333]),atol=1e-6))
+
+    def test_secure_aggregation_cancels_pairwise_masks_and_preserves_fedavg(self):
+        private_keys={name:X25519PrivateKey.generate() for name in ('robot_1','robot_2','robot_3')}
+        public_keys={
+            name:key.public_key().public_bytes_raw()
+            for name,key in private_keys.items()
+        }
+        reference={'a':torch.tensor([1.0,-1.0])}
+        deltas=(
+            torch.tensor([0.1,-0.2]),
+            torch.tensor([-0.05,0.3]),
+            torch.tensor([0.2,0.1]),
+        )
+        counts=(2,3,4)
+        masked=[
+            mask_client_update(
+                {'a':reference['a']+delta},
+                reference,
+                count,
+                name,
+                1,
+                private_keys[name],
+                public_keys,
+            )
+            for name,delta,count in zip(('robot_1','robot_2','robot_3'),deltas,counts)
+        ]
+        result=secure_aggregate_masked(masked,counts,reference)
+        expected=reference['a']+sum(delta*count for delta,count in zip(deltas,counts))/sum(counts)
+        self.assertTrue(torch.allclose(result['a'],expected,atol=1e-6))
+
+    def test_privacy_modes_distinguish_local_central_and_secure_aggregation(self):
+        self.assertEqual(privacy_mode('dueling_ddqn_fedavg_dp'),'local_dp')
+        self.assertEqual(privacy_mode('dueling_ddqn_fedavg_cdp'),'central_dp')
+        self.assertEqual(privacy_mode('dueling_ddqn_fedavg_secagg'),'secure_aggregation')
+        self.assertEqual(privacy_mode('dueling_ddqn_fedavg'),'none')
 
     def test_mean(self):
         m=[{'a':torch.tensor([float(i)])} for i in (1,2,9)]

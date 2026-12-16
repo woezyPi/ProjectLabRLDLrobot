@@ -3,7 +3,7 @@ import argparse, csv, hashlib, json, os, platform, re, subprocess, sys, time
 from importlib.metadata import distributions
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT))
-from scripts.src.benchmark_support import METHODS, ROBOTS, SCENARIOS, local_dp_epsilon
+from scripts.src.benchmark_support import METHODS, ROBOTS, SCENARIOS, local_dp_epsilon, privacy_mode
 import torch
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -82,9 +82,9 @@ def main():
     methods=a.methods or (['ddqn_fedavg'] if a.smoke else list(METHODS)); seeds=a.seeds or ([11] if a.smoke else [11,22,33,44,55]); budget=a.budget or (1000 if a.smoke else 30000); episodes=a.eval_episodes or (2 if a.smoke else 30); interval=a.federation_interval or (1000 if a.smoke else 1000)
     if budget<interval or interval<=500 or budget%interval or episodes<1: p.error('Budget must be a multiple of federation interval; interval > 500 (warmup).')
     if any(m.endswith('_fault') for m in methods) and budget<3*interval: p.error('Fault methods require at least three federation rounds.')
-    if any(m.endswith('_dp') for m in methods):
+    if any(privacy_mode(m) in ('local_dp','central_dp') for m in methods):
         if not (0<a.dp_clip_norm<float('inf') and 0<a.dp_noise_multiplier<float('inf') and 0<a.dp_delta<1):
-            p.error('Local DP requires positive clip norm/noise multiplier and delta in (0, 1).')
+            p.error('Gaussian DP requires positive clip norm/noise multiplier and delta in (0, 1).')
     if not a.smoke and (not a.contacts_validated or not a.unseen_world): p.error('Confirmatory run requires calibrated contacts and an independent --unseen-world. Start with --smoke.')
     if not a.smoke and (budget!=30000 or episodes!=30 or not set(seeds)<=set([11,22,33,44,55])): p.error('Notebook defaults require 30000 interactions, 30 episodes and preregistered seeds.')
     if not a.webots.is_file(): p.error(f'Webots executable not found: {a.webots}')
@@ -103,24 +103,41 @@ def main():
         for seed in seeds:
             run=base/method/str(seed); run.mkdir(parents=True,exist_ok=False)
             (run/'environment.packages.txt').write_text(packages)
-            dp_enabled=method.endswith('_dp')
-            privacy={'enabled':False}
-            if dp_enabled:
+            mode=privacy_mode(method)
+            privacy={'enabled':mode!='none','mode':mode}
+            if mode in ('local_dp','central_dp'):
                 rounds=budget//interval
+                central=mode=='central_dp'
                 privacy={
                     'enabled':True,
-                    'mechanism':'client-level local Gaussian DP',
+                    'mode':mode,
+                    'mechanism':'client-level Gaussian DP',
                     'privacy_unit':'one robot full local training dataset',
                     'adjacency':'replace-one client dataset',
                     'clip_norm':a.dp_clip_norm,
                     'noise_multiplier':a.dp_noise_multiplier,
-                    'noise_std':2*a.dp_clip_norm*a.dp_noise_multiplier,
+                    'max_client_weight':1/len(ROBOTS) if central else 1.0,
+                    'noise_std':2*a.dp_clip_norm*a.dp_noise_multiplier/len(ROBOTS) if central else 2*a.dp_clip_norm*a.dp_noise_multiplier,
                     'delta':a.dp_delta,
                     'rounds':rounds,
                     'epsilon_rdp_upper_bound':local_dp_epsilon(rounds,a.dp_noise_multiplier,a.dp_delta),
                     'accounting':'full-participation Gaussian RDP composition',
+                    'noise_location':'trusted_aggregator' if central else 'client_before_upload',
+                    'threat_model':'trusted aggregator; protects released global model' if central else 'untrusted aggregator; protects each client update',
                     'noise_source':'Python SystemRandom backed by operating-system entropy',
                     'noise_seed_recorded':False,
+                }
+            elif mode=='secure_aggregation':
+                privacy={
+                    'enabled':True,
+                    'mode':mode,
+                    'mechanism':'X25519 pairwise key agreement and ChaCha20 additive masks',
+                    'threat_model':'honest-but-curious aggregator; no client collusion',
+                    'participants':len(ROBOTS),
+                    'dropout_tolerance':0,
+                    'quantization_scale':1_000_000,
+                    'epsilon_rdp_upper_bound':None,
+                    'limitation':'reveals the aggregate; does not provide differential privacy',
                 }
             settings=dict(method=method,seed=seed,budget=budget,eval_episodes=episodes,federation_interval=interval,fault_round=3,fault_scale=10.,noise_std=.02,shift_seconds=30.,episode_seconds=60.,contact_height=a.contact_height,calibration=a.smoke,min_success_distance=a.min_success_distance,run_dir=str(run),contacts_validated=a.contacts_validated,privacy=privacy)
             meta={**settings,**git_info,**environment,'world_hash':sha(source),'unseen_world_hash':sha(unseen) if unseen else None,'source_hashes':source_hashes,'world_header':source.read_text().splitlines()[0],'status':'running'}

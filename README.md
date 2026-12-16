@@ -113,23 +113,25 @@ puis réinitialise les moments d'Adam. Synchronisation tous les 10 épisodes.
 Défini dans `configs/benchmark.yaml` : 3 seeds (11, 22, 33), 150 épisodes de 300 pas max, évaluation tous les
 25 épisodes (10 épisodes), $\text{lr}=3\times10^{-4}$, batch 64, buffer 50 000.
 
-| Expérience | Double | Dueling | Fédéré | DP locale |
-|---|:-:|:-:|:-:|:-:|
-| `dqn_local` | | | | |
-| `ddqn_local` | ✓ | | | |
-| `dueling_ddqn_local` | ✓ | ✓ | | |
-| `ddqn_fedavg` | ✓ | | ✓ | |
-| `ddqn_median` | ✓ | | ✓ | |
-| `dueling_ddqn_fedavg` | ✓ | ✓ | ✓ | |
-| `dueling_ddqn_median` | ✓ | ✓ | ✓ | |
-| `ddqn_fedavg_fault` | ✓ | | ✓ | |
-| `ddqn_median_fault` | ✓ | | ✓ | |
-| `dueling_ddqn_fedavg_fault` | ✓ | ✓ | ✓ | |
-| `dueling_ddqn_median_fault` | ✓ | ✓ | ✓ | |
-| `ddqn_fedavg_dp` | ✓ | | ✓ | ✓ |
-| `ddqn_median_dp` | ✓ | | ✓ | ✓ |
-| `dueling_ddqn_fedavg_dp` | ✓ | ✓ | ✓ | ✓ |
-| `dueling_ddqn_median_dp` | ✓ | ✓ | ✓ | ✓ |
+| Expérience | Double | Dueling | Fédéré | DP locale | DP centrale | Agrégation sécurisée |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| `dqn_local` | | | | | | |
+| `ddqn_local` | ✓ | | | | | |
+| `dueling_ddqn_local` | ✓ | ✓ | | | | |
+| `ddqn_fedavg` | ✓ | | ✓ | | | |
+| `ddqn_median` | ✓ | | ✓ | | | |
+| `dueling_ddqn_fedavg` | ✓ | ✓ | ✓ | | | |
+| `dueling_ddqn_median` | ✓ | ✓ | ✓ | | | |
+| `ddqn_fedavg_fault` | ✓ | | ✓ | | | |
+| `ddqn_median_fault` | ✓ | | ✓ | | | |
+| `dueling_ddqn_fedavg_fault` | ✓ | ✓ | ✓ | | | |
+| `dueling_ddqn_median_fault` | ✓ | ✓ | ✓ | | | |
+| `ddqn_fedavg_dp` | ✓ | | ✓ | ✓ | | |
+| `ddqn_median_dp` | ✓ | | ✓ | ✓ | | |
+| `dueling_ddqn_fedavg_dp` | ✓ | ✓ | ✓ | ✓ | | |
+| `dueling_ddqn_median_dp` | ✓ | ✓ | ✓ | ✓ | | |
+| `dueling_ddqn_fedavg_cdp` | ✓ | ✓ | ✓ | | ✓ | |
+| `dueling_ddqn_fedavg_secagg` | ✓ | ✓ | ✓ | | | ✓ |
 
 Les variantes `_fault` amplifient la mise à jour de `robot_3` à partir du troisième round ; elles testent ce scénario précis, pas toutes les attaques possibles. Exemple de smoke test Dueling DDQN sain/fautif :
 
@@ -154,7 +156,17 @@ python -m scripts.run_benchmark --smoke \
   --dp-clip-norm 1.0 --dp-noise-multiplier 1.0 --dp-delta 1e-5
 ```
 
-Le rapport lisible de confidentialité se trouve dans [notebooks/08_privacy_comparison.ipynb](./notebooks/08_privacy_comparison.ipynb).
+La comparaison principale de confidentialité fixe Dueling DDQN + FedAvg et confronte le baseline sans protection, la DP centrale (`_cdp`) et l’agrégation sécurisée (`_secagg`). La DP centrale suppose un agrégateur de confiance : il voit les updates individuels, puis ajoute du bruit au modèle global. L’agrégation sécurisée utilise des clés X25519 éphémères et des masques pair-à-pair ; elle protège les updates individuels du coordinateur, mais ne fournit pas de DP, ne tolère pas les abandons et ne couvre pas la collusion entre clients. Le rapport est dans [notebooks/09_shared_privacy_comparison.ipynb](./notebooks/09_shared_privacy_comparison.ipynb). L’expérience locale DP séparée est conservée dans [notebooks/08_privacy_comparison.ipynb](./notebooks/08_privacy_comparison.ipynb).
+
+Commande smoke pour la comparaison partagée :
+
+```bash
+python -m scripts.run_benchmark --smoke \
+  --methods dueling_ddqn_fedavg dueling_ddqn_fedavg_cdp \
+           dueling_ddqn_fedavg_secagg \
+  --seeds 17 --budget 1800 --eval-episodes 1 --federation-interval 600 \
+  --dp-clip-norm 1.0 --dp-noise-multiplier 1.0 --dp-delta 1e-5
+```
 
 Chaque exécution conserve ses paramètres et empreintes de sources dans `metadata.json`, les versions
 des paquets installés dans `environment.packages.txt`, et la version de Webots, l’environnement Python et
